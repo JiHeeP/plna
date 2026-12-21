@@ -1,0 +1,39 @@
+{
+  "id": "/widget",
+  "name": "PLNA 위젯",
+  "short_name": "PLNA 위젯",
+  "description": "오늘의 습관과 할 일을 바로 체크하는 PLNA 위젯",
+  "start_url": "/widget?source=pwa",
+  "scope": "/widget",
+  "display": "standalone",
+  "background_color": "#fff6f2",
+  "theme_color": "#fff6f2",
+  "orientation": "portrait",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icons/widget-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/widget-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/widget-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/widget-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

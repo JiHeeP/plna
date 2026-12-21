@@ -16,6 +16,21 @@ PWA(웹)로는 안드로이드 위젯을 만들 수 없어서 별도의 작은 �
 | 다크 모드 | `values-night` 로 배경·글자색 전환 |
 | 설정 | 위젯을 홈 화면에 놓을 때 주소·토큰 입력 (기기 안에만 저장) |
 
+## 가장 쉬운 방법: 만들어진 APK 내려받기 (Android Studio 불필요)
+
+`android-widget/` 이 바뀌어 푸시되면 GitHub Actions(`Widget apps`)가 APK 를 대신 빌드한다.
+
+1. 폰 브라우저로 GitHub 저장소 → **Actions** → **Widget apps** → 맨 위 초록 체크 실행을 연다.
+2. **Artifacts** 의 `plna-widget-android` 를 내려받아 압축을 풀면 `plna-widget.apk` 가 있다.
+3. 탭해서 설치한다("출처를 알 수 없는 앱" 허용 필요). 그다음은 아래 "홈 화면에 올리기".
+
+## 앱 설치 없이: 웹 위젯을 홈 화면에 추가
+
+습관 체크만이 아니라 할 일까지 쓰려면 웹 위젯이 더 낫다. 크롬으로
+`https://plna.vercel.app/widget` 을 열고 메뉴(⋮) → **홈 화면에 추가** → **설치**.
+"PLNA 위젯" 아이콘이 생기고, 누르면 주소창 없이 위젯 화면만 뜬다.
+(위젯 화면 전용 매니페스트 `public/widget.webmanifest` 를 쓴다.)
+
 ## 준비물
 
 1. **Android Studio** (Ladybug 이상 권장) — <https://developer.android.com/studio>
