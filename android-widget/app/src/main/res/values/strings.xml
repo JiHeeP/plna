@@ -4,13 +4,22 @@
     <string name="widget_label">오늘의 습관</string>
     <string name="widget_description">홈 화면에서 바로 체크하는 습관 목록</string>
 
+    <string name="todo_widget_label">오늘의 할 일</string>
+    <string name="todo_widget_description">홈 화면에서 바로 체크하는 오늘의 할 일</string>
+    <string name="todo_status">남은 %1$d / %2$d</string>
+    <string name="empty_todos">오늘 할 일이 없습니다.</string>
+
+    <string name="record_widget_label">오늘의 기록</string>
+    <string name="record_widget_description">누르면 PLNA 오늘의 기록(일기)을 바로 엽니다</string>
+    <string name="glyph_record">✎</string>
+
     <string name="refresh">새로고침</string>
     <string name="glyph_refresh">↻</string>
     <string name="glyph_checked">☑</string>
     <string name="glyph_unchecked">☐</string>
 
     <string name="empty_habits">오늘 등록된 습관이 없습니다.</string>
-    <string name="empty_not_configured">위젯을 길게 눌러 주소와 토큰을 설정하세요.</string>
+    <string name="empty_not_configured">위젯을 길게 눌러 설정에서 주소와 토큰을 입력하세요.</string>
 
     <string name="config_title">PLNA 위젯 설정</string>
     <string name="config_help">PLNA 주소와 위젯 토큰을 입력합니다. 토큰은 Vercel 환경 변수 PLNA_WIDGET_TOKEN(읽기), PLNA_WIDGET_WRITE_TOKEN(쓰기) 값입니다.</string>

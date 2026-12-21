@@ -81,6 +81,25 @@ export function DailyJournalCard({ date }: { date?: string }) {
     setUserExpanded(null);
   }, [targetDate]);
 
+  // 홈 화면 "기록" 위젯 버튼은 /?record=1 로 연다. 그때는 카드를 펼치고 카드까지 내려간다.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [openedFromRecordButton, setOpenedFromRecordButton] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("record") !== "1") return;
+    setOpenedFromRecordButton(true);
+    setUserExpanded(true);
+    // 새로고침할 때 다시 내려가지 않도록 주소에서 표시를 지운다.
+    params.delete("record");
+    const rest = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+  }, []);
+  useEffect(() => {
+    if (!openedFromRecordButton || loading) return;
+    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setOpenedFromRecordButton(false);
+  }, [openedFromRecordButton, loading]);
+
   const saveLocalJournal = useCallback(
     (updatedForm: JournalForm, notify = true) => {
       localStorage.setItem(`journal_${targetDate}`, JSON.stringify(updatedForm));
@@ -322,6 +341,7 @@ export function DailyJournalCard({ date }: { date?: string }) {
   const expanded = userExpanded ?? autoExpanded;
 
   return (
+    <div ref={cardRef} id="record" className="scroll-mt-4">
     <Card>
       <CardHeader className={expanded ? "pb-2" : undefined}>
         <div className="flex items-center justify-between gap-2">
@@ -418,5 +438,6 @@ export function DailyJournalCard({ date }: { date?: string }) {
       </CardContent>
       )}
     </Card>
+    </div>
   );
 }

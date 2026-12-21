@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * `/api/widget/habits` 하나만 쓰는 아주 작은 클라이언트.
+ * `/api/widget/habits`, `/api/widget/todos` 를 쓰는 아주 작은 클라이언트.
  * 모든 호출은 네트워크를 타므로 반드시 배경 스레드에서 부른다.
  */
 object PlnaApi {
@@ -47,23 +47,77 @@ object PlnaApi {
     }
 
     /** 습관 하나의 체크 상태를 바꾼다. 성공 여부만 돌려준다. */
-    fun toggleHabit(config: PlnaConfig, habitId: String, date: String, completed: Boolean): Boolean {
-        if (!config.isComplete) return false
-        return try {
-            val connection = open(config.endpoint("/api/widget/habits"), "POST", config.writeToken)
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            val body = JSONObject()
+    fun toggleHabit(config: PlnaConfig, habitId: String, date: String, completed: Boolean): Boolean =
+        postJson(
+            config,
+            "/api/widget/habits",
+            JSONObject()
                 .put("habit_id", habitId)
                 .put("completed", completed)
-                .apply { if (date.isNotBlank()) put("date", date) }
+                .apply { if (date.isNotBlank()) put("date", date) },
+        )
+
+    data class Todo(
+        val id: String,
+        val text: String,
+        val completed: Boolean,
+        val categoryIcon: String,
+    )
+
+    data class TodoSnapshot(val date: String, val todos: List<Todo>) {
+        val open: Int get() = todos.count { !it.completed }
+    }
+
+    /** 오늘의 할 일 목록. 실패하면 null. */
+    fun fetchTodos(config: PlnaConfig): TodoSnapshot? {
+        if (!config.isComplete) return null
+        return try {
+            val connection = open(config.endpoint("/api/widget/todos"), "GET", config.readToken)
+            val snapshot = connection.readJson()?.let { json ->
+                val array = json.optJSONArray("todos") ?: JSONArray()
+                val todos = (0 until array.length()).map { index ->
+                    val item = array.getJSONObject(index)
+                    Todo(
+                        id = item.optString("id"),
+                        text = item.optString("text"),
+                        completed = item.optBoolean("completed"),
+                        categoryIcon = item.optString("category_icon"),
+                    )
+                }
+                TodoSnapshot(date = json.optString("date"), todos = todos)
+            }
+            connection.disconnect()
+            snapshot
+        } catch (error: Exception) {
+            Log.w(TAG, "할 일 목록을 불러오지 못했습니다", error)
+            null
+        }
+    }
+
+    /** 할 일 하나의 완료 상태를 바꾼다. 성공 여부만 돌려준다. */
+    fun toggleTodo(config: PlnaConfig, todoId: String, date: String, completed: Boolean): Boolean =
+        postJson(
+            config,
+            "/api/widget/todos",
+            JSONObject()
+                .put("id", todoId)
+                .put("completed", completed)
+                .apply { if (date.isNotBlank()) put("date", date) },
+        )
+
+    private fun postJson(config: PlnaConfig, path: String, body: JSONObject): Boolean {
+        if (!config.isComplete) return false
+        return try {
+            val connection = open(config.endpoint(path), "POST", config.writeToken)
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
             val ok = connection.responseCode in 200..299
-            if (!ok) Log.w(TAG, "체크 변경 실패: HTTP ${connection.responseCode}")
+            if (!ok) Log.w(TAG, "$path 저장 실패: HTTP ${connection.responseCode}")
             connection.disconnect()
             ok
         } catch (error: Exception) {
-            Log.w(TAG, "체크를 저장하지 못했습니다", error)
+            Log.w(TAG, "$path 저장하지 못했습니다", error)
             false
         }
     }
