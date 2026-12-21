@@ -29,6 +29,37 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
 
+        <!-- "오늘의 할 일" 위젯. 습관 위젯과 같은 주소·토큰을 쓴다. -->
+        <receiver
+            android:name=".TodoWidgetProvider"
+            android:exported="true"
+            android:label="@string/todo_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/todo_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".TodoRemoteViewsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- "오늘의 기록" 버튼 위젯. 누르면 PLNA 기록 카드를 브라우저로 연다. -->
+        <receiver
+            android:name=".RecordWidgetProvider"
+            android:exported="true"
+            android:label="@string/record_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/record_widget_info" />
+        </receiver>
+
         <!-- 위젯을 홈 화면에 놓을 때 뜨는 설정 화면. 주소와 토큰을 여기서 입력한다. -->
         <activity
             android:name=".ConfigActivity"

@@ -49,7 +49,9 @@ class ConfigActivity : Activity() {
             }
 
             ConfigStore.save(this, config)
+            // 설정은 습관·할 일 위젯이 함께 쓰므로 둘 다 다시 그린다.
             HabitWidgetProvider.refresh(applicationContext)
+            TodoWidgetProvider.refresh(applicationContext)
 
             setResult(
                 RESULT_OK,

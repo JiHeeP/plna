@@ -26,10 +26,10 @@ private class HabitViewsFactory(private val context: Context) : RemoteViewsServi
         val fresh = PlnaApi.fetchHabits(config)
         if (fresh != null) {
             snapshot = fresh
-            HabitStatus.write(context, "${fresh.done}/${fresh.habits.size} · ${fresh.date}")
+            WidgetStatus.write(context, WidgetStatus.HABITS, "${fresh.done}/${fresh.habits.size} · ${fresh.date}")
         } else if (!config.isComplete) {
             snapshot = null
-            HabitStatus.write(context, "")
+            WidgetStatus.write(context, WidgetStatus.HABITS, "")
         }
     }
 

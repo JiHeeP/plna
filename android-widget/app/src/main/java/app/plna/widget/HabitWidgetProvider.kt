@@ -78,7 +78,7 @@ class HabitWidgetProvider : AppWidgetProvider() {
             val config = ConfigStore.load(context)
 
             views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_label))
-            views.setTextViewText(R.id.widget_status, HabitStatus.read(context))
+            views.setTextViewText(R.id.widget_status, WidgetStatus.read(context, WidgetStatus.HABITS))
             views.setEmptyView(R.id.habit_list, R.id.widget_empty)
             views.setTextViewText(
                 R.id.widget_empty,
@@ -127,19 +127,20 @@ class HabitWidgetProvider : AppWidgetProvider() {
 }
 
 /**
- * 머리말에 쓸 "3/7 · 8월 31일" 같은 한 줄.
- * 목록을 읽는 쪽([HabitRemoteViewsService])과 머리말을 그리는 쪽이 서로 다른 프로세스 진입점이라,
- * 마지막으로 읽은 값을 여기에 적어 두고 공유한다.
+ * 머리말에 쓸 "3/7 · 2026-08-31" 같은 한 줄.
+ * 목록을 읽는 쪽(RemoteViewsService)과 머리말을 그리는 쪽(provider)이 서로 다른 진입점이라,
+ * 마지막으로 읽은 값을 여기에 적어 두고 공유한다. 위젯 종류마다 키를 따로 쓴다.
  */
-object HabitStatus {
+object WidgetStatus {
     private const val PREFS = "plna_widget_status"
-    private const val KEY = "summary"
+    const val HABITS = "summary"
+    const val TODOS = "todo_summary"
 
-    fun write(context: Context, summary: String) {
+    fun write(context: Context, key: String, summary: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, summary).apply()
+            .edit().putString(key, summary).apply()
     }
 
-    fun read(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
+    fun read(context: Context, key: String): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "").orEmpty()
 }
