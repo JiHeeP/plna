@@ -219,7 +219,7 @@ export function WidgetBoard() {
                 const checked = Boolean(habit.log?.completed);
                 return (
                   <li key={habit.id}>
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-accent">
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-accent [@media(pointer:coarse)]:py-2.5">
                       <Checkbox checked={checked} onCheckedChange={() => void toggleHabit(habit)} />
                       <span className={cn("text-sm", checked && "text-muted-foreground line-through")}>
                         {habit.name}
@@ -256,7 +256,7 @@ export function WidgetBoard() {
                     </div>
                     <ul className="space-y-1">
                       {sectionTodos.map((todo) => (
-                        <li key={todo.id} className="group flex items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-accent">
+                        <li key={todo.id} className="group flex items-center gap-2.5 rounded-md px-1 py-1.5 hover:bg-accent [@media(pointer:coarse)]:py-2">
                           <Checkbox
                             checked={todo.completed}
                             onCheckedChange={() => void toggleTodo(todo)}
@@ -273,7 +273,7 @@ export function WidgetBoard() {
                             type="button"
                             onClick={() => void removeTodo(todo)}
                             aria-label={`${todo.text} 삭제`}
-                            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:p-1.5 [@media(pointer:coarse)]:opacity-60"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -288,7 +288,8 @@ export function WidgetBoard() {
                         }
                         placeholder={`${TODO_CATEGORY_LABELS[category]} 할 일을 적고 Enter`}
                         disabled={adding}
-                        className="h-8 text-sm"
+                        enterKeyHint="done"
+                        className="h-8 text-sm [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:text-base"
                       />
                     </form>
                   </div>

@@ -19,6 +19,18 @@
 
 로그인 세션은 WebView2 프로필에 저장되므로 **첫 실행 때 한 번만 로그인**하면 된다.
 
+## 가장 쉬운 방법: 만들어진 exe 내려받기 (Rust 설치 불필요)
+
+`desktop-widget/` 이 바뀌어 푸시되면 GitHub Actions(`Widget apps`)가 Windows 에서 대신 빌드한다.
+
+1. GitHub 저장소 → **Actions** → **Widget apps** → 맨 위 초록 체크 실행을 연다.
+2. 아래 **Artifacts** 의 `plna-widget-windows` 를 내려받아 압축을 푼다.
+3. `plna-widget.exe` 를 `%LOCALAPPDATA%\PLNA\` 같은 고정 폴더에 두고 실행한다.
+   (설치형을 원하면 `PLNA Widget_..._x64-setup.exe`)
+
+인터넷에서 받은 파일이라 처음엔 SmartScreen 창이 뜰 수 있다 → 아래 "보안 문제로 차단" 참고.
+학교 PC 처럼 `plna.vercel.app` 이 막힌 곳은 아래 "로컬 Next.js 서버" 방법을 쓴다.
+
 ## Windows 가 "보안 문제로 차단" 할 때
 
 이 앱은 코드서명이 없다. Windows 는 서명 없는 프로그램을 "알 수 없는 게시자"로 보고

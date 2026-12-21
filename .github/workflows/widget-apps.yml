@@ -1,0 +1,81 @@
+# PLNA 위젯 앱 자동 빌드
+# - PC: Windows용 Tauri 위젯 (설치 없이 쓰는 exe + 설치 파일)
+# - 폰: 안드로이드 홈 화면 위젯 APK (습관 체크)
+# 위젯 폴더가 바뀌어 푸시되면 자동으로 돌고, Actions 탭에서 수동 실행도 된다.
+# 결과물: 실행 화면 아래 Artifacts 에서 내려받는다(30일 보관).
+# 토큰·비밀값은 쓰지 않는다. 토큰은 사용자가 앱 설정 화면에서 직접 넣는다.
+name: Widget apps
+
+on:
+  push:
+    paths:
+      - "desktop-widget/**"
+      - "android-widget/**"
+      - ".github/workflows/widget-apps.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: widget-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: PC 위젯 (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop-widget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-widget/src-tauri -> target
+      - run: npm install --no-audit --no-fund
+      - name: 빌드 (exe + 설치 파일)
+        run: npm run build
+      - name: 결과물 모으기
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item src-tauri/target/release/plna-widget.exe out/
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe out/
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plna-widget-windows
+          path: desktop-widget/out/*
+          retention-days: 30
+
+  android:
+    name: 폰 위젯 (Android APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-widget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: APK 빌드
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: 이름 정리
+        run: cp app/build/outputs/apk/debug/app-debug.apk plna-widget.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plna-widget-android
+          path: android-widget/plna-widget.apk
+          retention-days: 30
