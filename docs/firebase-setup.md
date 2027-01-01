@@ -24,7 +24,7 @@ FIREBASE_SERVICE_ACCOUNT_JSON=
 
 주요 컬렉션: `affirmations`, `daily_habits`, `habit_logs`, `conversations`, `conversation_topics`, `numeric_targets`, `numeric_logs`, `kakao_tokens`, `notification_settings`, `ops_backlog_items`, `daily_todos`, `daily_journals`, `monthly_goals`, `weekly_goals`, `weekly_reflections`, `quarterly_goals`, `sub_goals`.
 
-API Route는 `lib/firebase/supabase-compatible.ts`의 쿼리 빌더(`from().select().eq()...` 형태)로 Firestore에 접근합니다. 이름에 Supabase가 남아 있지만 내부는 Firestore입니다.
+API Route는 `lib/services/*` 유스케이스 계층과 `lib/repositories/*`(Firebase Admin SDK 직접 호출)를 통해 Firestore에 접근합니다. 일일 기록의 결정적 문서 ID 쓰기 및 이월은 `lib/firebase/daily-record-writes.ts`가 담당합니다.
 
 ### 대시보드와 분리된 오늘의 일기
 

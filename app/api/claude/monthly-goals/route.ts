@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { authorizeClaude, isMonthString } from "@/lib/claude-api";
-import { createClient } from "@/lib/firebase/server";
+import { currentMonthInAppTimeZone } from "@/lib/domain/date";
+import { listPeriodGoals } from "@/lib/services/goal-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function currentMonth(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
 
 /**
  * GET /api/claude/monthly-goals?month=YYYY-MM — 월 목표 목록(기본: 이번 달). 읽기 전용.
@@ -22,16 +19,15 @@ export async function GET(request: NextRequest) {
   if (requested && !isMonthString(requested)) {
     return NextResponse.json({ error: "month는 YYYY-MM 형식이어야 합니다." }, { status: 400 });
   }
-  const month = requested || currentMonth();
+  const month = requested || currentMonthInAppTimeZone();
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("monthly_goals")
-    .select("*")
-    .eq("month", month)
-    .order("sort_order")
-    .order("created_at", { ascending: true });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ month, goals: data ?? [] });
+  try {
+    const goals = await listPeriodGoals("monthly", month);
+    return NextResponse.json({ month, goals });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
+  }
 }

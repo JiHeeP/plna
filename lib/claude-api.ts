@@ -1,7 +1,14 @@
-import { timingSafeEqual } from "node:crypto";
-
+import { verifyTokenRequest } from "./auth/token-guard";
+import {
+  isDateString,
+  isMonthString,
+  isQuarterString,
+  isWeekString,
+} from "./domain/date";
 import { parseGoalLinks, type GoalLinks } from "./goal-links";
 import { isTodoCategory } from "./todo-category";
+
+export { isDateString, isMonthString, isQuarterString, isWeekString };
 
 /**
  * Claude 전용 API(`/api/claude/*`) 공용 도구.
@@ -21,57 +28,22 @@ export function resolveClaudeToken(): string | null {
   return token ? token : null;
 }
 
-function safeEqual(a: string, b: string) {
-  const bufferA = Buffer.from(a, "utf8");
-  const bufferB = Buffer.from(b, "utf8");
-  if (bufferA.length !== bufferB.length) return false;
-  return timingSafeEqual(bufferA, bufferB);
-}
-
 /** `Authorization: Bearer <토큰>` 헤더만 받는다. URL 쿼리 토큰은 로그에 남기 쉬워 받지 않는다. */
 export function authorizeClaude(request: Request): ClaudeAuthResult {
-  const expected = resolveClaudeToken();
-  if (!expected) {
-    return {
-      ok: false,
-      status: 503,
-      message: "PLNA_CLAUDE_TOKEN이 설정되지 않아 Claude API가 비활성화되어 있습니다.",
-    };
-  }
-
-  const provided = request.headers
-    .get("authorization")
-    ?.replace(/^Bearer\s+/i, "")
-    .trim();
-
-  if (!provided || !safeEqual(provided, expected)) {
-    return { ok: false, status: 401, message: "유효하지 않은 Claude 토큰입니다." };
-  }
-  return { ok: true };
+  const result = verifyTokenRequest(request, {
+    expected: resolveClaudeToken(),
+    allowQuery: false,
+    disabledMessage: "PLNA_CLAUDE_TOKEN이 설정되지 않아 Claude API가 비활성화되어 있습니다.",
+    invalidMessage: "유효하지 않은 Claude 토큰입니다.",
+  });
+  return result.ok ? { ok: true } : result;
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const WEEK_RE = /^\d{4}-W\d{2}$/;
-const QUARTER_RE = /^\d{4}-Q[1-4]$/;
 const PILLARS = ["career", "identity", "assets"] as const;
 export type ClaudePillar = (typeof PILLARS)[number];
 
 export const MAX_TEXT_LENGTH = 300;
 export const MAX_RANGE_DAYS = 31;
-
-export function isDateString(value: unknown): value is string {
-  if (typeof value !== "string" || !DATE_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
-export function isWeekString(value: unknown): value is string {
-  return typeof value === "string" && WEEK_RE.test(value);
-}
-
-export function isQuarterString(value: unknown): value is string {
-  return typeof value === "string" && QUARTER_RE.test(value);
-}
 
 export function isPillar(value: unknown): value is ClaudePillar {
   return typeof value === "string" && (PILLARS as readonly string[]).includes(value);
@@ -267,10 +239,6 @@ export function parseWeeklyGoalPatch(body: unknown): Parsed<WeeklyGoalPatch> {
     return { ok: true, value: { id, ...links.value } };
   }
   return { ok: true, value: { ...base.value, ...links.value } };
-}
-
-export function isMonthString(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }
 
 export async function readJson(request: Request): Promise<unknown> {

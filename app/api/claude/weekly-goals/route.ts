@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { authorizeClaude, isWeekString, parseWeeklyGoalCreate, parseWeeklyGoalPatch, readJson } from "@/lib/claude-api";
-import { verifyGoalLinks } from "@/lib/goal-links";
-import { createClient } from "@/lib/firebase/server";
-import { getISOWeekString } from "@/lib/utils";
+import {
+  authorizeClaude,
+  isWeekString,
+  parseWeeklyGoalCreate,
+  parseWeeklyGoalPatch,
+  readJson,
+} from "@/lib/claude-api";
+import { currentWeekInAppTimeZone } from "@/lib/domain/date";
+import {
+  GoalValidationError,
+  createPeriodGoal,
+  listPeriodGoals,
+  updatePeriodGoal,
+} from "@/lib/services/goal-service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,18 +31,17 @@ export async function GET(request: NextRequest) {
   if (requested && !isWeekString(requested)) {
     return NextResponse.json({ error: "week는 YYYY-Www 형식이어야 합니다." }, { status: 400 });
   }
-  const week = requested || getISOWeekString(new Date());
+  const week = requested || currentWeekInAppTimeZone();
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("weekly_goals")
-    .select("*")
-    .eq("week", week)
-    .order("sort_order")
-    .order("created_at", { ascending: true });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ week, goals: data ?? [] });
+  try {
+    const goals = await listPeriodGoals("weekly", week);
+    return NextResponse.json({ week, goals });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
+  }
 }
 
 /** POST /api/claude/weekly-goals — 주간 목표 추가. body: { week, text, pillar, monthly_goal_id?, quarterly_goal_id? } */
@@ -43,23 +52,26 @@ export async function POST(request: NextRequest) {
   const parsed = parseWeeklyGoalCreate(await readJson(request));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-  const supabase = await createClient();
-  const linkError = await verifyGoalLinks(supabase, parsed.value);
-  if (linkError) return NextResponse.json({ error: linkError }, { status: 400 });
-
-  const { count } = await supabase
-    .from("weekly_goals")
-    .select("id", { count: "exact", head: true })
-    .eq("week", parsed.value.week);
-
-  const { data, error } = await supabase
-    .from("weekly_goals")
-    .insert({ ...parsed.value, sort_order: count ?? 0 })
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ goal: data });
+  try {
+    const goal = await createPeriodGoal("weekly", {
+      period: parsed.value.week,
+      text: parsed.value.text,
+      pillar: parsed.value.pillar,
+      links: {
+        monthly_goal_id: parsed.value.monthly_goal_id,
+        quarterly_goal_id: parsed.value.quarterly_goal_id,
+      },
+    });
+    return NextResponse.json({ goal });
+  } catch (error) {
+    if (error instanceof GoalValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
+  }
 }
 
 /** PATCH /api/claude/weekly-goals — 문구·완료 여부·상위 목표 연결 수정. body: { id, text?, completed?, monthly_goal_id?, quarterly_goal_id? } */
@@ -71,15 +83,16 @@ export async function PATCH(request: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const { id, ...updates } = parsed.value;
-  const supabase = await createClient();
-  const linkError = await verifyGoalLinks(supabase, updates);
-  if (linkError) return NextResponse.json({ error: linkError }, { status: 400 });
-
-  const { error } = await supabase
-    .from("weekly_goals")
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq("id", id);
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true, id, updates });
+  try {
+    await updatePeriodGoal("weekly", id, updates);
+    return NextResponse.json({ success: true, id, updates });
+  } catch (error) {
+    if (error instanceof GoalValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
+  }
 }

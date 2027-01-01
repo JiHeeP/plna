@@ -1,8 +1,4 @@
 import { applicationDefault, cert, getApp, getApps, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
-
-import { createAdminFirestoreStore } from "./firestore-store";
-import { createSupabaseCompatClient } from "./supabase-compatible";
 
 function parseServiceAccountJson() {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -58,9 +54,4 @@ export function hasFirebaseServerConfig() {
         process.env.FIREBASE_PRIVATE_KEY) ||
       process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   );
-}
-
-export async function createClient() {
-  const db = getFirestore(getFirebaseAdminApp());
-  return createSupabaseCompatClient(createAdminFirestoreStore(db));
 }

@@ -9,12 +9,8 @@ import { DailyJournalCard } from "@/components/dashboard/daily-journal";
 import { TodayFocusCard } from "@/components/dashboard/today-focus";
 import { YEAR_START } from "@/lib/constants";
 import { SITE_FEATURES } from "@/lib/site-profile";
-import { getISOWeekString } from "@/lib/utils";
+import { getISOWeekString, toDateString } from "@/lib/utils";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-
-function toDateString(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 function getDayInfo(date: Date) {
   const dayNames = ["일", "월", "화", "수", "목", "금", "토"];

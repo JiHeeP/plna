@@ -1,80 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useCallback, useRef } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { CheckCircle2, ChevronLeft, ChevronRight, Circle, Save } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  getISOWeekString,
-  shiftWeek,
-  formatWeekLabel,
-} from "@/lib/utils";
+import { isQuotaLoadError, useWeeklyDashboard } from "@/hooks/use-weekly-dashboard";
+import type { DashboardDailyData } from "@/lib/client/daily-api";
 import { PILLAR_COLORS, PILLAR_LABELS, PILLAR_TEXT_COLORS } from "@/lib/constants";
 import { summarizeWeeklyPillars } from "@/lib/todo-pillar";
-import {
-  buildLocalDailyBackupPayloadFromEntries,
-  buildLocalDailyDashboardData,
-  LOCAL_DAILY_BACKUP_CHANGED_EVENT,
-  LOCAL_DAILY_BACKUP_SYNC_EVENT,
-  type LocalDailyDashboardData,
-} from "@/lib/local-daily-backup";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CheckCircle2,
-  Circle,
-  Save,
-} from "lucide-react";
-import type { Pillar, WeeklyGoal } from "@/lib/types";
+import type { WeeklyGoal } from "@/lib/types";
+import { formatWeekLabel, shiftWeek } from "@/lib/utils";
 
 const DAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"];
-const REMOTE_ERROR_STATE_KEY = "plna_weekly_dashboard_remote_error_state";
-const REMOTE_RETRY_MS = 10 * 60 * 1000;
-
-interface DailyTodoSummary {
-  id: string;
-  text: string;
-  completed: boolean;
-  pillar?: Pillar | null;
-}
-
-interface DailyData {
-  date: string;
-  habitRate: number;
-  habitCompleted: number;
-  habitTotal: number;
-  todoCompleted: number;
-  todoTotal: number;
-  todos: DailyTodoSummary[];
-  accomplishments: string;
-  went_well: string;
-  to_improve: string;
-}
-
-interface DashboardData {
-  week: string;
-  dailyData: DailyData[];
-  weeklyGoals: WeeklyGoal[];
-  reflection: { went_well: string; to_improve: string } | null;
-  warnings?: DashboardWarning[];
-}
-
-interface DashboardWarning {
-  source: string;
-  message: string;
-}
-
-interface DashboardLoadError {
-  message: string;
-  source?: string;
-  status?: number;
-}
-
-interface RemoteDashboardErrorState extends DashboardLoadError {
-  failed_at?: string;
-}
 
 function habitRateColor(rate: number) {
   if (rate >= 70) return "text-green-600";
@@ -82,7 +22,13 @@ function habitRateColor(rate: number) {
   return "text-red-500";
 }
 
-function PillarBalanceCard({ dailyData, weeklyGoals }: { dailyData: DailyData[]; weeklyGoals: WeeklyGoal[] }) {
+function PillarBalanceCard({
+  dailyData,
+  weeklyGoals,
+}: {
+  dailyData: DashboardDailyData[];
+  weeklyGoals: WeeklyGoal[];
+}) {
   const { pillars, untagged } = summarizeWeeklyPillars(
     dailyData.flatMap((day) => day.todos),
     weeklyGoals,
@@ -104,7 +50,10 @@ function PillarBalanceCard({ dailyData, weeklyGoals }: { dailyData: DailyData[];
               </div>
               <div className="text-lg lg:text-2xl font-bold leading-none">
                 {row.todoCompleted}
-                <span className="text-xs lg:text-sm font-normal text-muted-foreground"> / {row.todoTotal} 완료</span>
+                <span className="text-xs lg:text-sm font-normal text-muted-foreground">
+                  {" "}
+                  / {row.todoTotal} 완료
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
@@ -130,262 +79,20 @@ function PillarBalanceCard({ dailyData, weeklyGoals }: { dailyData: DailyData[];
   );
 }
 
-function readLocalDashboardData(week: string | null): LocalDailyDashboardData | null {
-  try {
-    const payload = buildLocalDailyBackupPayloadFromEntries(
-      Array.from({ length: localStorage.length }, (_, index) => {
-        const key = localStorage.key(index) ?? "";
-        return [key, localStorage.getItem(key) ?? ""] as [string, string];
-      }),
-    );
-    return buildLocalDailyDashboardData(payload, week);
-  } catch {
-    return null;
-  }
-}
-
-function readRemoteErrorState(): RemoteDashboardErrorState | null {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(REMOTE_ERROR_STATE_KEY) ?? "null");
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveRemoteErrorState(error: DashboardLoadError) {
-  localStorage.setItem(
-    REMOTE_ERROR_STATE_KEY,
-    JSON.stringify({
-      ...error,
-      failed_at: new Date().toISOString(),
-    }),
-  );
-}
-
-function clearRemoteErrorState() {
-  localStorage.removeItem(REMOTE_ERROR_STATE_KEY);
-}
-
-function partialLoadError(data: DashboardData): DashboardLoadError | null {
-  const warnings = data.warnings?.filter((warning) => warning.source && warning.message) ?? [];
-  if (warnings.length === 0) return null;
-
-  return {
-    source: "partial",
-    message: warnings.map((warning) => `${warning.source}: ${warning.message}`).join("; "),
-  };
-}
-
-function isQuotaLoadError(error: DashboardLoadError | null) {
-  return Boolean(error?.message && /RESOURCE_EXHAUSTED|quota exceeded|firestore-quota|firestore quota/i.test(error.message));
-}
-
-function isRemoteRetryCoolingDown(state: RemoteDashboardErrorState | null) {
-  if (!state?.failed_at) return false;
-  const failedAt = Date.parse(state.failed_at);
-  return Number.isFinite(failedAt) && Date.now() - failedAt < REMOTE_RETRY_MS;
-}
-
-function localToDashboardData(local: LocalDailyDashboardData): DashboardData {
-  return {
-    week: local.week,
-    dailyData: local.dailyData,
-    weeklyGoals: [],
-    reflection: null,
-  };
-}
-
-function hasLocalDayData(day: DailyData) {
-  return day.habitTotal > 0 ||
-    day.todoTotal > 0 ||
-    Boolean(day.accomplishments || day.went_well || day.to_improve);
-}
-
-function mergeDashboardData(
-  remote: DashboardData,
-  local: LocalDailyDashboardData | null,
-  preferLocalWeek: boolean,
-): DashboardData {
-  if (!local) return remote;
-
-  if (local.week !== remote.week) {
-    return preferLocalWeek && local.week > remote.week ? localToDashboardData(local) : remote;
-  }
-
-  return {
-    ...remote,
-    dailyData: remote.dailyData.map((remoteDay) => {
-      const localDay = local.dailyData.find((day) => day.date === remoteDay.date);
-      if (!localDay || !hasLocalDayData(localDay)) return remoteDay;
-
-      return {
-        ...remoteDay,
-        habitRate: localDay.habitTotal > 0 ? localDay.habitRate : remoteDay.habitRate,
-        habitCompleted: localDay.habitTotal > 0 ? localDay.habitCompleted : remoteDay.habitCompleted,
-        habitTotal: localDay.habitTotal > 0 ? localDay.habitTotal : remoteDay.habitTotal,
-        todoCompleted: localDay.todoTotal > 0 ? localDay.todoCompleted : remoteDay.todoCompleted,
-        todoTotal: localDay.todoTotal > 0 ? localDay.todoTotal : remoteDay.todoTotal,
-        todos: localDay.todoTotal > 0 ? localDay.todos : remoteDay.todos,
-        accomplishments: localDay.accomplishments || remoteDay.accomplishments,
-        went_well: localDay.went_well || remoteDay.went_well,
-        to_improve: localDay.to_improve || remoteDay.to_improve,
-      };
-    }),
-  };
-}
-
 export function WeeklyDashboard() {
-  // 처음에는 항상 이번 주를 보여준다 (데이터가 있는 가장 최근 주가 아니라).
-  const [week, setWeek] = useState<string | null>(() => getISOWeekString(new Date()));
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loadError, setLoadError] = useState<DashboardLoadError | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [reloadToken, setReloadToken] = useState(0);
-  const [reflectionForm, setReflectionForm] = useState({
-    went_well: "",
-    to_improve: "",
-  });
-  const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">("idle");
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const localDashboardData = readLocalDashboardData(week);
-    const remoteErrorState = readRemoteErrorState();
-
-    if (localDashboardData && isRemoteRetryCoolingDown(remoteErrorState)) {
-      const dashboardData = localToDashboardData(localDashboardData);
-      setLoadError({
-        message: remoteErrorState?.message ?? "원격 대시보드 재시도 대기 중",
-        source: remoteErrorState?.source,
-        status: remoteErrorState?.status,
-      });
-      if (dashboardData.week !== week) setWeek(dashboardData.week);
-      setData(dashboardData);
-      setReflectionForm({ went_well: "", to_improve: "" });
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const res = await fetch(week ? `/api/weekly-dashboard?week=${week}` : "/api/weekly-dashboard", {
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        const error = {
-          message: typeof json?.error === "string" ? json.error : `HTTP ${res.status}`,
-          source: typeof json?.source === "string" ? json.source : undefined,
-          status: res.status,
-        };
-        setLoadError(error);
-        saveRemoteErrorState(error);
-        if (localDashboardData) {
-          const dashboardData = localToDashboardData(localDashboardData);
-          if (dashboardData.week !== week) setWeek(dashboardData.week);
-          setData(dashboardData);
-          setReflectionForm({ went_well: "", to_improve: "" });
-        } else {
-          setData(null);
-        }
-        return;
-      }
-      clearRemoteErrorState();
-      const remoteDashboardData = json as DashboardData;
-      const dashboardData = mergeDashboardData(remoteDashboardData, localDashboardData, !week);
-      const partialError = partialLoadError(remoteDashboardData);
-      setLoadError(partialError);
-      if (partialError) saveRemoteErrorState(partialError);
-      if (dashboardData.week !== week) setWeek(dashboardData.week);
-      setData(dashboardData);
-      setReflectionForm({
-        went_well: dashboardData.reflection?.went_well ?? "",
-        to_improve: dashboardData.reflection?.to_improve ?? "",
-      });
-    } catch (error) {
-      const dashboardError = {
-        message: error instanceof Error ? error.message : "대시보드 데이터를 불러오지 못했습니다",
-      };
-      setLoadError(dashboardError);
-      saveRemoteErrorState(dashboardError);
-      if (localDashboardData) {
-        const dashboardData = localToDashboardData(localDashboardData);
-        if (dashboardData.week !== week) setWeek(dashboardData.week);
-        setData(dashboardData);
-        setReflectionForm({ went_well: "", to_improve: "" });
-      } else {
-        setData(null);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [week]);
-
-  useEffect(() => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    setSaveStatus("idle");
-    load();
-  }, [load, reloadToken]);
-
-  useEffect(() => {
-    const handleLocalBackupSynced = () => {
-      setWeek(getISOWeekString(new Date()));
-      setData(null);
-      setReloadToken((value) => value + 1);
-    };
-
-    window.addEventListener(LOCAL_DAILY_BACKUP_CHANGED_EVENT, handleLocalBackupSynced);
-    window.addEventListener(LOCAL_DAILY_BACKUP_SYNC_EVENT, handleLocalBackupSynced);
-    return () => {
-      window.removeEventListener(LOCAL_DAILY_BACKUP_CHANGED_EVENT, handleLocalBackupSynced);
-      window.removeEventListener(LOCAL_DAILY_BACKUP_SYNC_EVENT, handleLocalBackupSynced);
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      if (statusTimer.current) clearTimeout(statusTimer.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (saveStatus !== "idle") {
-      if (statusTimer.current) clearTimeout(statusTimer.current);
-      statusTimer.current = setTimeout(() => setSaveStatus("idle"), 2000);
-    }
-  }, [saveStatus]);
-
-  const saveReflection = useCallback(
-    async (form: typeof reflectionForm) => {
-      if (!week) return;
-      setSaving(true);
-      try {
-        const res = await fetch("/api/weekly-reflections", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ week, ...form }),
-        });
-        if (!res.ok) throw new Error("failed");
-        setSaveStatus("saved");
-      } catch {
-        setSaveStatus("error");
-      } finally {
-        setSaving(false);
-      }
-    },
-    [week]
-  );
-
-  const handleReflectionChange = (key: "went_well" | "to_improve", value: string) => {
-    const updated = { ...reflectionForm, [key]: value };
-    setReflectionForm(updated);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => saveReflection(updated), 1000);
-  };
+  const {
+    week,
+    setWeek,
+    data,
+    loadError,
+    loading,
+    reflectionForm,
+    saving,
+    saveStatus,
+    saveReflection,
+    handleReflectionChange,
+    retryRemote,
+  } = useWeeklyDashboard();
 
   if (loading) {
     return (
@@ -405,9 +112,7 @@ export function WeeklyDashboard() {
     return (
       <Card>
         <CardContent className="space-y-3 py-6 text-center">
-          <p className="text-sm text-muted-foreground">
-            데이터를 불러올 수 없습니다
-          </p>
+          <p className="text-sm text-muted-foreground">데이터를 불러올 수 없습니다</p>
           {loadError && (
             <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-left">
               <p className="text-xs font-medium text-destructive">
@@ -420,7 +125,7 @@ export function WeeklyDashboard() {
             </div>
           )}
           <div className="flex justify-center gap-2">
-            <Button size="sm" variant="outline" onClick={load}>
+            <Button size="sm" variant="outline" onClick={retryRemote}>
               다시 시도
             </Button>
             <Button size="sm" variant="outline" asChild>
@@ -445,7 +150,6 @@ export function WeeklyDashboard() {
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      {/* 헤더 + 주차 네비게이션 */}
       <div className="flex items-center justify-between">
         <h2 className="text-lg lg:text-xl font-bold">주간 대시보드</h2>
         <div className="flex items-center gap-1">
@@ -493,7 +197,9 @@ export function WeeklyDashboard() {
       {loadError && (
         <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <div className="font-medium">
-            {hasQuotaError ? "Firestore 읽기 한도 초과" : "일부 원격 데이터를 불러오지 못했습니다"}
+            {hasQuotaError
+              ? "Firestore 읽기 한도 초과"
+              : "일부 원격 데이터를 불러오지 못했습니다"}
           </div>
           <p className="break-words text-xs leading-relaxed text-amber-900">
             {hasQuotaError
@@ -501,7 +207,7 @@ export function WeeklyDashboard() {
               : loadError.message}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={load}>
+            <Button size="sm" variant="outline" onClick={retryRemote}>
               다시 시도
             </Button>
             <Button size="sm" variant="outline" asChild>
@@ -511,7 +217,6 @@ export function WeeklyDashboard() {
         </div>
       )}
 
-      {/* 주간 표 (가로 스크롤) */}
       <Card>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -597,12 +302,9 @@ export function WeeklyDashboard() {
         </CardContent>
       </Card>
 
-      {/* 이번 주 필러별 완료 수 + 주간 목표 달성 */}
       <PillarBalanceCard dailyData={dailyData} weeklyGoals={weeklyGoals} />
 
-      {/* 하단: 주간 초점 목표 + 주간 회고 */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {/* 왼쪽: 이번 주 초점 목표 */}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm lg:text-base">이번 주 초점 목표</CardTitle>
@@ -621,7 +323,9 @@ export function WeeklyDashboard() {
                     <Circle className="h-4 w-4 text-gray-400 flex-shrink-0" />
                   )}
                   <span
-                    className={`text-xs lg:text-sm flex-1 ${goal.completed ? "line-through text-muted-foreground" : ""}`}
+                    className={`text-xs lg:text-sm flex-1 ${
+                      goal.completed ? "line-through text-muted-foreground" : ""
+                    }`}
                   >
                     {goal.text}
                   </span>
@@ -634,7 +338,6 @@ export function WeeklyDashboard() {
           </CardContent>
         </Card>
 
-        {/* 오른쪽: 주간 회고 (편집 가능) */}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm lg:text-base">주간 회고</CardTitle>
@@ -663,10 +366,7 @@ export function WeeklyDashboard() {
               />
             </div>
             <Button
-              onClick={() => {
-                if (saveTimer.current) clearTimeout(saveTimer.current);
-                saveReflection(reflectionForm);
-              }}
+              onClick={() => saveReflection(reflectionForm)}
               disabled={saving}
               className="w-full"
               size="sm"

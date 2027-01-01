@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { getDDay } from "@/lib/widget";
-import { cn } from "@/lib/utils";
+import { cn, toDateString } from "@/lib/utils";
 import {
   TODO_CATEGORIES,
   TODO_CATEGORY_ICONS,
@@ -18,10 +18,6 @@ import { X } from "lucide-react";
 
 const WEEKDAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const REFRESH_MS = 5 * 60 * 1000;
-
-function toDateString(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 async function sendJson(url: string, method: string, body: unknown) {
   const response = await fetch(url, {

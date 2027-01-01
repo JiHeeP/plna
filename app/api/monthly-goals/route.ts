@@ -1,26 +1,19 @@
-import { createClient } from "@/lib/firebase/server";
-import { NextResponse, NextRequest } from "next/server";
-import { parseGoalUpdate } from "@/lib/goal-links";
+import { NextRequest, NextResponse } from "next/server";
 
-function getCurrentMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
+import { currentMonthInAppTimeZone } from "@/lib/domain/date";
+import { parseGoalUpdate } from "@/lib/goal-links";
+import {
+  createPeriodGoal,
+  deletePeriodGoal,
+  listPeriodGoals,
+  updatePeriodGoal,
+} from "@/lib/services/goal-service";
 
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createClient();
-    const month = req.nextUrl.searchParams.get("month") || getCurrentMonth();
-
-    const { data, error } = await supabase
-      .from("monthly_goals")
-      .select("*")
-      .eq("month", month)
-      .order("sort_order")
-      .order("created_at", { ascending: true });
-
-    if (error) throw error;
-    return NextResponse.json({ goals: data ?? [] });
+    const month = req.nextUrl.searchParams.get("month") || currentMonthInAppTimeZone();
+    const goals = await listPeriodGoals("monthly", month);
+    return NextResponse.json({ goals });
   } catch (e) {
     console.error("Monthly goals GET error:", e);
     return NextResponse.json({ goals: [] });
@@ -29,7 +22,6 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createClient();
     const body = await req.json();
     const { text, pillar, month } = body;
 
@@ -37,27 +29,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "text와 pillar는 필수입니다" }, { status: 400 });
     }
 
-    const targetMonth = month || getCurrentMonth();
-
-    // 현재 목표 수로 sort_order 결정
-    const { count } = await supabase
-      .from("monthly_goals")
-      .select("id", { count: "exact", head: true })
-      .eq("month", targetMonth);
-
-    const { data, error } = await supabase
-      .from("monthly_goals")
-      .insert({
-        month: targetMonth,
-        text: text.trim(),
-        pillar,
-        sort_order: count ?? 0,
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-    return NextResponse.json({ goal: data });
+    const goal = await createPeriodGoal("monthly", {
+      period: month || currentMonthInAppTimeZone(),
+      text,
+      pillar,
+    });
+    return NextResponse.json({ goal });
   } catch (e) {
     console.error("Monthly goals POST error:", e);
     return NextResponse.json({ error: "목표 생성 실패" }, { status: 500 });
@@ -66,19 +43,11 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const supabase = await createClient();
     const parsed = parseGoalUpdate(await req.json().catch(() => null));
     if (!parsed.ok) {
       return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
-    const { id, updates } = parsed.value;
-
-    const { error } = await supabase
-      .from("monthly_goals")
-      .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq("id", id);
-
-    if (error) throw error;
+    await updatePeriodGoal("monthly", parsed.value.id, parsed.value.updates);
     return NextResponse.json({ success: true });
   } catch (e) {
     console.error("Monthly goals PATCH error:", e);
@@ -88,19 +57,11 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const supabase = await createClient();
     const { id } = await req.json();
-
     if (!id) {
       return NextResponse.json({ error: "id는 필수입니다" }, { status: 400 });
     }
-
-    const { error } = await supabase
-      .from("monthly_goals")
-      .delete()
-      .eq("id", id);
-
-    if (error) throw error;
+    await deletePeriodGoal("monthly", id);
     return NextResponse.json({ success: true });
   } catch (e) {
     console.error("Monthly goals DELETE error:", e);

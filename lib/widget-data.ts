@@ -1,7 +1,13 @@
-import { timingSafeEqual } from "node:crypto";
-
-import { createClient } from "@/lib/firebase/server";
+import { verifyTokenRequest, type TokenAuthResult } from "@/lib/auth/token-guard";
+import { createQuotaAwareCache, isQuotaExceededError } from "@/lib/firebase/quota-cache";
 import { displayHabitName } from "@/lib/habit-display";
+import { findPeriodGoals } from "@/lib/repositories/goals-repo";
+import {
+  findCompletedHabitLogsByDate,
+  findHabits,
+} from "@/lib/repositories/habits-repo";
+import { findTodosByDate } from "@/lib/repositories/todos-repo";
+import type { Pillar } from "@/lib/types";
 import { getISOWeekString } from "@/lib/utils";
 import {
   buildWidgetSummary,
@@ -11,10 +17,10 @@ import {
   type WidgetSourceRows,
   type WidgetSummary,
 } from "@/lib/widget";
-import type { Pillar } from "@/lib/types";
 
 export type WidgetWarning = { source: string; message: string };
 export type WidgetCacheStatus = "hit" | "miss" | "quota-cooldown";
+export type WidgetAuthResult = TokenAuthResult;
 
 export interface WidgetPayload {
   summary: WidgetSummary;
@@ -24,8 +30,10 @@ export interface WidgetPayload {
 const DEFAULT_CACHE_TTL_SECONDS = 300;
 const FIRESTORE_QUOTA_COOLDOWN_MS = 2 * 60 * 1000;
 
-const widgetCache = new Map<string, { expiresAt: number; payload: WidgetPayload }>();
-let firestoreQuotaCooldownUntil = 0;
+const widgetCache = createQuotaAwareCache<WidgetPayload>({
+  ttlMs: () => widgetCacheTtlSeconds() * 1000,
+  cooldownMs: FIRESTORE_QUOTA_COOLDOWN_MS,
+});
 
 /** 위젯 URL은 폰에 그대로 저장되므로, 앱 전체가 아니라 이 엔드포인트 전용 토큰으로 막는다. */
 export function resolveWidgetToken() {
@@ -39,42 +47,17 @@ export function widgetCacheTtlSeconds() {
   return Math.min(Math.floor(raw), 3600);
 }
 
-function safeEqual(a: string, b: string) {
-  const bufferA = Buffer.from(a, "utf8");
-  const bufferB = Buffer.from(b, "utf8");
-  if (bufferA.length !== bufferB.length) return false;
-  return timingSafeEqual(bufferA, bufferB);
-}
-
-export type WidgetAuthResult =
-  | { ok: true; via: "query" | "header" }
-  | { ok: false; status: 401 | 503; message: string };
-
 /**
  * `?token=` 와 `Authorization: Bearer` 를 모두 받는다.
  * 안드로이드 이미지 위젯 앱은 헤더를 못 붙이는 경우가 많아 쿼리 파라미터가 필요하다.
  */
 export function authorizeWidgetRequest(request: Request): WidgetAuthResult {
-  const expected = resolveWidgetToken();
-  if (!expected) {
-    return {
-      ok: false,
-      status: 503,
-      message: "PLNA_WIDGET_TOKEN이 설정되지 않아 위젯 엔드포인트가 비활성화되어 있습니다.",
-    };
-  }
-
-  const url = new URL(request.url);
-  const headerToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  const queryToken = url.searchParams.get("token")?.trim();
-  const via: "query" | "header" = headerToken ? "header" : "query";
-  const provided = headerToken || queryToken || "";
-
-  if (!provided || !safeEqual(provided, expected)) {
-    return { ok: false, status: 401, message: "유효하지 않은 위젯 토큰입니다." };
-  }
-
-  return { ok: true, via };
+  return verifyTokenRequest(request, {
+    expected: resolveWidgetToken(),
+    allowQuery: true,
+    disabledMessage: "PLNA_WIDGET_TOKEN이 설정되지 않아 위젯 엔드포인트가 비활성화되어 있습니다.",
+    invalidMessage: "유효하지 않은 위젯 토큰입니다.",
+  });
 }
 
 export function resolveWidgetWriteToken() {
@@ -88,25 +71,12 @@ export function resolveWidgetWriteToken() {
  * 그것만으로는 아무것도 바꾸지 못해야 한다.
  */
 export function authorizeWidgetWrite(request: Request): WidgetAuthResult {
-  const expected = resolveWidgetWriteToken();
-  if (!expected) {
-    return {
-      ok: false,
-      status: 503,
-      message: "PLNA_WIDGET_WRITE_TOKEN이 설정되지 않아 위젯 쓰기가 비활성화되어 있습니다.",
-    };
-  }
-
-  const headerToken = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  const queryToken = new URL(request.url).searchParams.get("token")?.trim();
-  const via: "query" | "header" = headerToken ? "header" : "query";
-  const provided = headerToken || queryToken || "";
-
-  if (!provided || !safeEqual(provided, expected)) {
-    return { ok: false, status: 401, message: "유효하지 않은 위젯 쓰기 토큰입니다." };
-  }
-
-  return { ok: true, via };
+  return verifyTokenRequest(request, {
+    expected: resolveWidgetWriteToken(),
+    allowQuery: true,
+    disabledMessage: "PLNA_WIDGET_WRITE_TOKEN이 설정되지 않아 위젯 쓰기가 비활성화되어 있습니다.",
+    invalidMessage: "유효하지 않은 위젯 쓰기 토큰입니다.",
+  });
 }
 
 /**
@@ -125,10 +95,6 @@ function addWarning(warnings: WidgetWarning[], source: string, error: unknown) {
   if (!warnings.some((entry) => entry.source === source && entry.message === message)) {
     warnings.push({ source, message });
   }
-}
-
-function isQuotaWarning(warning: WidgetWarning) {
-  return /RESOURCE_EXHAUSTED|Quota exceeded/i.test(warning.message);
 }
 
 async function optionalQuery<T>(
@@ -152,42 +118,26 @@ export function resolveWidgetDate(requested: string | null | undefined) {
 }
 
 async function fetchWidgetRows(date: string, warnings: WidgetWarning[]): Promise<WidgetSourceRows> {
-  const supabase = await createClient();
   const week = getISOWeekString(parseDateString(date));
 
   const [habits, habitLogs, todos, weeklyGoals] = await Promise.all([
     optionalQuery(warnings, "daily_habits", [] as WidgetSourceRows["habits"], async () => {
-      const { data, error } = await supabase
-        .from("daily_habits")
-        .select("id, name, sort_order")
-        .eq("is_active", true)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findHabits({ activeOnly: true });
+      return rows.map((row) => ({
         id: String(row.id),
         name: displayHabitName(String(row.name ?? "")),
       }));
     }),
     optionalQuery(warnings, "habit_logs", [] as WidgetSourceRows["habitLogs"], async () => {
-      const { data, error } = await supabase
-        .from("habit_logs")
-        .select("habit_id, completed")
-        .eq("date", date)
-        .eq("completed", true);
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findCompletedHabitLogsByDate(date);
+      return rows.map((row) => ({
         habit_id: String(row.habit_id),
         completed: row.completed !== false,
       }));
     }),
     optionalQuery(warnings, "daily_todos", [] as WidgetSourceRows["todos"], async () => {
-      const { data, error } = await supabase
-        .from("daily_todos")
-        .select("text, completed, category, sort_order")
-        .eq("date", date)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findTodosByDate(date);
+      return rows.map((row) => ({
         text: String(row.text ?? ""),
         completed: row.completed === true,
         category: typeof row.category === "string" ? row.category : undefined,
@@ -195,13 +145,8 @@ async function fetchWidgetRows(date: string, warnings: WidgetWarning[]): Promise
       }));
     }),
     optionalQuery(warnings, "weekly_goals", [] as WidgetSourceRows["weeklyGoals"], async () => {
-      const { data, error } = await supabase
-        .from("weekly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("week", week)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findPeriodGoals("weekly_goals", "week", week);
+      return rows.map((row) => ({
         text: String(row.text ?? ""),
         pillar: (row.pillar as Pillar) ?? "career",
         completed: row.completed === true,
@@ -232,12 +177,12 @@ export async function getWidgetPayload(
   date: string,
 ): Promise<{ payload: WidgetPayload; cacheStatus: WidgetCacheStatus }> {
   const cached = widgetCache.get(date);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { payload: cached.payload, cacheStatus: "hit" };
+  if (cached) {
+    return { payload: cached, cacheStatus: "hit" };
   }
 
-  if (Date.now() < firestoreQuotaCooldownUntil) {
-    const payload = cached?.payload ?? emptyPayload(date, []);
+  if (widgetCache.isInCooldown()) {
+    const payload = widgetCache.getStale(date) ?? emptyPayload(date, []);
     return {
       payload: {
         ...payload,
@@ -245,7 +190,7 @@ export async function getWidgetPayload(
           ...payload.warnings.filter((warning) => warning.source !== "firestore-quota"),
           {
             source: "firestore-quota",
-            message: `Firestore quota retry cooldown active until ${new Date(firestoreQuotaCooldownUntil).toISOString()}`,
+            message: `Firestore quota retry cooldown active until ${new Date(widgetCache.cooldownUntil()).toISOString()}`,
           },
         ],
       },
@@ -263,8 +208,8 @@ export async function getWidgetPayload(
     rows = { habits: [], habitLogs: [], todos: [], weeklyGoals: [] };
   }
 
-  if (warnings.some(isQuotaWarning)) {
-    firestoreQuotaCooldownUntil = Date.now() + FIRESTORE_QUOTA_COOLDOWN_MS;
+  if (warnings.some((warning) => isQuotaExceededError(warning.message))) {
+    widgetCache.markQuotaExceeded();
   }
 
   const payload: WidgetPayload = {
@@ -272,10 +217,7 @@ export async function getWidgetPayload(
     warnings,
   };
 
-  const ttlSeconds = widgetCacheTtlSeconds();
-  if (ttlSeconds > 0) {
-    widgetCache.set(date, { expiresAt: Date.now() + ttlSeconds * 1000, payload });
-  }
+  widgetCache.set(date, payload);
 
   return { payload, cacheStatus: "miss" };
 }
@@ -283,5 +225,4 @@ export async function getWidgetPayload(
 /** 테스트용. 모듈 캐시를 비운다. */
 export function resetWidgetCacheForTests() {
   widgetCache.clear();
-  firestoreQuotaCooldownUntil = 0;
 }

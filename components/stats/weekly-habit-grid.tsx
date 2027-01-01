@@ -11,12 +11,9 @@ import {
   getISOWeekString,
   getWeekDatesFromStr,
   shiftWeek,
+  toDateString,
 } from "@/lib/utils";
 import type { DailyHabit, HabitLog } from "@/lib/types";
-
-function toDateString(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 const DAY_LABELS = ["월", "화", "수", "목", "금", "토", "일"];
 
