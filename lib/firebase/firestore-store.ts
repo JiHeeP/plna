@@ -12,6 +12,10 @@ import {
   type WhereFilterOp,
 } from "firebase/firestore";
 
+import {
+  rowFromFirestoreDoc,
+  sanitizeForFirestore,
+} from "./normalize";
 import type {
   FirestoreBatchUpdate,
   FilterOperator,
@@ -19,60 +23,6 @@ import type {
   FirestoreCompatStore,
   FirestoreRecord,
 } from "./supabase-compatible";
-
-function sanitizeForFirestore(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeForFirestore);
-  }
-
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, entryValue]) => entryValue !== undefined)
-        .map(([key, entryValue]) => [key, sanitizeForFirestore(entryValue)]),
-    );
-  }
-
-  return value;
-}
-
-function isDateLikeField(key: string | undefined) {
-  return key === "date" || key === "deadline" || key?.endsWith("_date");
-}
-
-function toFirestoreDate(value: unknown) {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-
-  if (value && typeof value === "object" && "toDate" in value) {
-    const toDate = (value as { toDate?: unknown }).toDate;
-    if (typeof toDate === "function") {
-      const date = toDate.call(value);
-      return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
-    }
-  }
-
-  return null;
-}
-
-function normalizeFromFirestore(value: unknown, key?: string): unknown {
-  const date = toFirestoreDate(value);
-  if (date) return isDateLikeField(key) ? date.toISOString().slice(0, 10) : date.toISOString();
-
-  if (Array.isArray(value)) {
-    return value.map((entry) => normalizeFromFirestore(entry));
-  }
-
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([entryKey, entryValue]) => [
-        entryKey,
-        normalizeFromFirestore(entryValue, entryKey),
-      ]),
-    );
-  }
-
-  return value;
-}
 
 function firestoreOperator(operator: FilterOperator) {
   switch (operator) {
@@ -106,10 +56,7 @@ function rowFromSnapshotDoc(snapshotDoc: {
   id: string;
   data: () => Record<string, unknown>;
 }) {
-  return {
-    id: snapshotDoc.id,
-    ...(normalizeFromFirestore(snapshotDoc.data()) as Record<string, unknown>),
-  } as FirestoreRecord;
+  return rowFromFirestoreDoc(snapshotDoc) as FirestoreRecord;
 }
 
 function uniqueRows(rows: FirestoreRecord[]) {

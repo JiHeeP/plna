@@ -1,7 +1,18 @@
 import { AFFIRMATIONS, YEAR_START } from "@/lib/constants";
+import {
+  dateStringInTimeZone,
+  getISOWeekString,
+  parseDateString,
+  resolveAppTimeZone,
+} from "@/lib/domain/date";
 import { normalizeTodoCategory, TODO_CATEGORY_LABELS } from "@/lib/todo-category";
-import { getISOWeekString } from "@/lib/utils";
 import type { Pillar } from "@/lib/types";
+
+export { dateStringInTimeZone, parseDateString };
+
+export function resolveWidgetTimeZone() {
+  return resolveAppTimeZone();
+}
 
 /** 위젯 응답의 최상위 형태. JSON 엔드포인트와 이미지 렌더러가 함께 쓴다. */
 export interface WidgetSummary {
@@ -36,39 +47,6 @@ export interface WidgetSourceRows {
 
 const WEEKDAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const MS_PER_DAY = 86400000;
-
-/** 주어진 타임존 기준의 'YYYY-MM-DD'. 서버가 UTC여도 한국 날짜를 얻기 위해 필요하다. */
-export function dateStringInTimeZone(date: Date, timeZone: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  }
-}
-
-export function resolveWidgetTimeZone() {
-  return (
-    process.env.PLNA_WIDGET_TIMEZONE ||
-    process.env.DIGEST_TIMEZONE ||
-    "Asia/Seoul"
-  );
-}
-
-/** 'YYYY-MM-DD'를 로컬 자정 Date로 파싱. 타임존 보정 없이 달력상의 날짜만 다룬다. */
-export function parseDateString(date: string): Date {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, (month ?? 1) - 1, day ?? 1);
-}
 
 /** 홈 화면 헤더와 동일한 D+ 계산 (2026-01-01 = D+0). */
 export function getDDay(date: string): number {
