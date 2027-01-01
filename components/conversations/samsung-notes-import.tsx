@@ -134,7 +134,7 @@ export function SamsungNotesImport() {
           fetch("/api/conversations", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...row, autoOps: false }),
+            body: JSON.stringify(row),
           }),
         ),
       );
