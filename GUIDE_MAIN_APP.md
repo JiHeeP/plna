@@ -16,16 +16,17 @@
 
 ```
 plna/
-├── app/                    # Next.js App Router 페이지
+├── app/                    # Next.js App Router 페이지 + 얇은 HTTP Transport(api/*)
 │   ├── page.tsx            # 홈 (일일 대시보드)
 │   ├── goals/              # 목표 관리
 │   ├── stats/              # 통계
-│   ├── weekly-dashboard/   # 주간 대시보드
+│   ├── weekly-dashboard/   # 주간 대시보드 (단일 통합)
 │   ├── conversations/      # 대화 기록
-│   └── api/                # API 라우트
+│   └── api/                # HTTP 어댑터 (요청 파싱·인증·응답 직렬화)
 │       ├── habits/
 │       ├── todos/
 │       ├── journal/
+│       ├── diary/
 │       ├── goals/
 │       ├── monthly-goals/
 │       ├── weekly-goals/
@@ -35,19 +36,32 @@ plna/
 │       ├── topics/
 │       ├── weekly-dashboard/
 │       ├── weekly-reflections/
-│       └── widget/            # 홈 화면 위젯용 요약 JSON + PNG
-├── components/
-│   ├── dashboard/          # 홈 화면 위젯
+│       ├── briefing/       # 아침 브리핑
+│       ├── claude/         # Claude 전용 토큰 API
+│       └── widget/         # 홈 화면 위젯용 요약 JSON + PNG + 체크
+├── components/             # 순수 UI 프레젠테이션 컴포넌트
+│   ├── dashboard/          # 홈 화면 카드
 │   ├── goals/              # 목표 관련 컴포넌트
 │   ├── conversations/      # 대화 기록 컴포넌트
-│   ├── stats/              # 통계 컴포넌트
+│   ├── stats/              # 통계·주간 대시보드 컴포넌트
 │   ├── layout/             # 레이아웃 (BottomNav)
 │   └── ui/                 # shadcn/ui 기본 컴포넌트
+├── hooks/                  # 클라이언트 데이터 훅 (API + 로컬 폴백 + 동기화)
+│   ├── use-synced-resource.ts
+│   ├── use-daily-todos.ts
+│   ├── use-habit-checklist.ts
+│   ├── use-daily-journal.ts
+│   └── use-weekly-dashboard.ts
 ├── lib/
+│   ├── client/             # 브라우저 전용 Typed API 클라이언트 어댑터
+│   ├── auth/               # 서버 공용 토큰 검증 가드 (Bearer/Query 상수 시간 비교)
+│   ├── domain/             # 순수 도메인 규칙 (날짜·주차·타임존 KST 단일 원천)
+│   ├── services/           # 서버 유스케이스 계층 (웹/위젯/Claude/브리핑 공용)
+│   ├── repositories/       # 타입 안전 Firestore Admin 리포지토리 계층
+│   ├── firebase/           # Firebase Admin 초기화·정규화·쿼터 캐시·쓰기 감사
 │   ├── constants.ts        # 필러 라벨, 색상, 기본 습관, 확언
 │   ├── types.ts            # 전체 타입 정의
-│   ├── utils.ts            # 유틸리티 함수
-│   └── firebase/           # Firebase Firestore 연동 (API Route는 Admin SDK 사용)
+│   └── utils.ts            # 유틸리티 함수
 └── scripts/
     └── check-secrets.mjs   # 시크릿 검증 스크립트
 ```

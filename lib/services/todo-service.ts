@@ -6,7 +6,10 @@ import {
   writeDailyTodo,
 } from "@/lib/firebase/daily-record-writes";
 import { recordDailyWriteAudit } from "@/lib/firebase/daily-write-audit";
-import { createClient } from "@/lib/firebase/server";
+import {
+  findTodosByDate,
+  findTodosByDateRange,
+} from "@/lib/repositories/todos-repo";
 import {
   TODO_CATEGORIES,
   TODO_CATEGORY_ICONS,
@@ -65,7 +68,6 @@ export async function rolloverIfToday(date: string, source?: string): Promise<vo
       });
     }
   } catch (error) {
-    // 이월이 실패해도 오늘 목록 조회는 계속한다.
     try {
       await recordDailyWriteAudit({
         target: "todo",
@@ -89,36 +91,13 @@ export async function listTodosForDate(
     await rolloverIfToday(date, options.source);
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("daily_todos")
-    .select("*")
-    .eq("date", date)
-    .order("sort_order")
-    .order("created_at");
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return ((data ?? []) as Record<string, unknown>[]).map(normalizeRow);
+  const rows = await findTodosByDate(date);
+  return rows.map(normalizeRow);
 }
 
 export async function listTodosInRange(from: string, to: string): Promise<NormalizedTodoRow[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("daily_todos")
-    .select("*")
-    .gte("date", from)
-    .lte("date", to)
-    .order("date")
-    .order("sort_order");
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return ((data ?? []) as Record<string, unknown>[]).map(normalizeRow);
+  const rows = await findTodosByDateRange(from, to);
+  return rows.map(normalizeRow);
 }
 
 /** 위젯용: 앱 화면처럼 카테고리 순서대로 묶고, 묶음 안에서는 저장된 순서를 지킨다. */

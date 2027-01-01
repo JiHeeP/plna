@@ -1,6 +1,21 @@
-import { createClient } from "@/lib/firebase/server";
-import { goalLinkDefaults, verifyGoalLinks, type GoalLinks } from "@/lib/goal-links";
+import { goalLinkDefaults, type GoalLinks } from "@/lib/goal-links";
 import { NUMERIC_GOAL_IDS, NUMERIC_GOALS } from "@/lib/numeric-goals";
+import { countTopics } from "@/lib/repositories/conversations-repo";
+import {
+  batchReorderPillarGoals,
+  countActiveSubGoalsByPillar,
+  countPeriodGoals,
+  deletePeriodGoalDoc,
+  findActiveSubGoals,
+  findNumericLogsByTargetIds,
+  findPeriodGoals,
+  insertNumericLog,
+  insertPeriodGoal,
+  insertSubGoal,
+  updatePeriodGoalDoc,
+  updateSubGoalDoc,
+  verifyGoalLinkIds,
+} from "@/lib/repositories/goals-repo";
 import type { Pillar } from "@/lib/types";
 
 export type PeriodGoalKind = "weekly" | "monthly" | "quarterly";
@@ -20,16 +35,7 @@ export class GoalValidationError extends Error {
 
 export async function listPeriodGoals(kind: PeriodGoalKind, period: string) {
   const { table, periodField } = PERIOD_GOAL_CONFIG[kind];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from(table)
-    .select("*")
-    .eq(periodField, period)
-    .order("sort_order")
-    .order("created_at", { ascending: true });
-
-  if (error) throw new Error(error.message);
-  return data ?? [];
+  return findPeriodGoals(table, periodField, period);
 }
 
 export async function createPeriodGoal(
@@ -42,34 +48,21 @@ export async function createPeriodGoal(
   },
 ) {
   const { table, periodField } = PERIOD_GOAL_CONFIG[kind];
-  const supabase = await createClient();
 
   if (kind === "weekly" && input.links) {
-    const linkError = await verifyGoalLinks(supabase, input.links);
+    const linkError = await verifyGoalLinkIds(input.links);
     if (linkError) throw new GoalValidationError(linkError);
   }
 
-  const { count } = await supabase
-    .from(table)
-    .select("id", { count: "exact", head: true })
-    .eq(periodField, input.period);
+  const count = await countPeriodGoals(table, periodField, input.period);
 
-  const row: Record<string, unknown> = {
+  return insertPeriodGoal(table, {
     [periodField]: input.period,
     text: input.text.trim(),
     pillar: input.pillar,
-    sort_order: count ?? 0,
+    sort_order: count,
     ...(kind === "weekly" ? goalLinkDefaults(input.links ?? {}) : {}),
-  };
-
-  const { data, error } = await supabase
-    .from(table)
-    .insert(row)
-    .select()
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data;
+  });
 }
 
 export async function updatePeriodGoal(
@@ -78,56 +71,29 @@ export async function updatePeriodGoal(
   updates: Record<string, unknown>,
 ) {
   const { table } = PERIOD_GOAL_CONFIG[kind];
-  const supabase = await createClient();
 
   if (kind === "weekly") {
-    const linkError = await verifyGoalLinks(supabase, updates as GoalLinks);
+    const linkError = await verifyGoalLinkIds(updates as GoalLinks);
     if (linkError) throw new GoalValidationError(linkError);
   }
 
-  const { error } = await supabase
-    .from(table)
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq("id", id);
-
-  if (error) throw new Error(error.message);
+  await updatePeriodGoalDoc(table, id, updates);
 }
 
 export async function deletePeriodGoal(kind: PeriodGoalKind, id: string) {
   const { table } = PERIOD_GOAL_CONFIG[kind];
-  const supabase = await createClient();
-  const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) throw new Error(error.message);
+  await deletePeriodGoalDoc(table, id);
 }
 
 export async function reorderPillarGoals(
   table: "quarterly_goals" | "sub_goals",
   items: Array<{ id: string; pillar: string; sort_order: number }>,
 ) {
-  const supabase = await createClient();
-  const now = new Date().toISOString();
-  const { error } = await supabase.updateMany(
-    table,
-    items.map((item) => ({
-      id: String(item.id),
-      data: { pillar: item.pillar, sort_order: item.sort_order, updated_at: now },
-    })),
-  );
-  if (error) throw new Error(error.message);
+  await batchReorderPillarGoals(table, items);
 }
 
 export async function listSubGoals() {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("sub_goals")
-    .select("*")
-    .eq("is_active", true)
-    .order("pillar")
-    .order("sort_order")
-    .order("created_at", { ascending: true });
-
-  if (error) throw new Error(error.message);
-  return data ?? [];
+  return findActiveSubGoals();
 }
 
 export async function createSubGoal(input: {
@@ -135,65 +101,35 @@ export async function createSubGoal(input: {
   name: string;
   rest?: Record<string, unknown>;
 }) {
-  const supabase = await createClient();
-  const { count } = await supabase
-    .from("sub_goals")
-    .select("id", { count: "exact", head: true })
-    .eq("pillar", input.pillar)
-    .eq("is_active", true);
-
-  const { data, error } = await supabase
-    .from("sub_goals")
-    .insert({
-      pillar: input.pillar,
-      name: input.name.trim(),
-      sort_order: count ?? 0,
-      ...(input.rest ?? {}),
-    })
-    .select()
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data;
+  const count = await countActiveSubGoalsByPillar(input.pillar);
+  return insertSubGoal({
+    pillar: input.pillar,
+    name: input.name.trim(),
+    sort_order: count,
+    ...(input.rest ?? {}),
+  });
 }
 
 export async function updateSubGoal(id: string, updates: Record<string, unknown>) {
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("sub_goals")
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq("id", id);
-
-  if (error) throw new Error(error.message);
+  await updateSubGoalDoc(id, updates);
 }
 
 export async function deactivateSubGoal(id: string) {
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("sub_goals")
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("id", id);
-
-  if (error) throw new Error(error.message);
+  await updateSubGoalDoc(id, { is_active: false });
 }
 
 export async function getGoalsOverview() {
-  const supabase = await createClient();
-  const [logs, topics, subGoals] = await Promise.all([
-    // 현재 쓰는 수치 목표의 기록만 읽는다(예전 목표 기록까지 전부 읽지 않게).
-    supabase.from("numeric_logs").select("*").in("target_id", [...NUMERIC_GOAL_IDS]).order("date"),
-    // 개수만 필요하므로 문서를 읽지 않고 집계로 센다.
-    supabase.from("conversation_topics").select("id", { count: "exact", head: true }),
-    supabase.from("sub_goals").select("*").eq("is_active", true).order("pillar").order("sort_order"),
+  const [logs, topicCount, subGoals] = await Promise.all([
+    findNumericLogsByTargetIds([...NUMERIC_GOAL_IDS]),
+    countTopics(),
+    findActiveSubGoals(),
   ]);
 
   return {
     targets: NUMERIC_GOALS,
-    logs: (logs.data ?? []).filter((l: Record<string, unknown>) =>
-      NUMERIC_GOAL_IDS.has(String(l.target_id)),
-    ),
-    topicCount: topics.count ?? 0,
-    subGoals: subGoals.data ?? [],
+    logs: logs.filter((l) => NUMERIC_GOAL_IDS.has(String(l.target_id))),
+    topicCount,
+    subGoals,
   };
 }
 
@@ -202,17 +138,9 @@ export async function createNumericLog(input: {
   date: string;
   value: number;
 }) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("numeric_logs")
-    .insert({
-      target_id: input.targetId,
-      date: input.date,
-      value: input.value,
-    })
-    .select()
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data;
+  return insertNumericLog({
+    target_id: input.targetId,
+    date: input.date,
+    value: input.value,
+  });
 }

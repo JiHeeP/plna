@@ -1,38 +1,17 @@
-import { getFirestore, type DocumentData } from "firebase-admin/firestore";
-
 import {
-  dailyDiaryDocId,
   writeDailyDiary,
   writeDailyJournal,
 } from "@/lib/firebase/daily-record-writes";
 import { recordDailyWriteAudit } from "@/lib/firebase/daily-write-audit";
-import { createClient, getFirebaseAdminApp } from "@/lib/firebase/server";
-
-function normalizeDiaryRow(data: DocumentData | undefined) {
-  if (!data) return null;
-
-  return {
-    id: String(data.id ?? ""),
-    date: String(data.date ?? ""),
-    content: String(data.content ?? ""),
-    created_at: String(data.created_at ?? ""),
-    updated_at: String(data.updated_at ?? ""),
-  };
-}
+import {
+  findDiaryByDate,
+  findJournalByDate,
+  findWeeklyReflectionByWeek,
+  saveWeeklyReflection,
+} from "@/lib/repositories/journal-repo";
 
 export async function getJournalForDate(date: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("daily_journals")
-    .select("*")
-    .eq("date", date)
-    .single();
-
-  if (error && error.code !== "PGRST116") {
-    throw new Error(error.message);
-  }
-
-  return data || null;
+  return findJournalByDate(date);
 }
 
 export async function upsertJournalWithAudit(input: {
@@ -81,9 +60,16 @@ export async function upsertJournalWithAudit(input: {
 }
 
 export async function getDiaryForDate(date: string) {
-  const db = getFirestore(getFirebaseAdminApp());
-  const snapshot = await db.collection("daily_diaries").doc(dailyDiaryDocId(date)).get();
-  return normalizeDiaryRow(snapshot.data());
+  const row = await findDiaryByDate(date);
+  if (!row) return null;
+
+  return {
+    id: String(row.id ?? ""),
+    date: String(row.date ?? ""),
+    content: String(row.content ?? ""),
+    created_at: String(row.created_at ?? ""),
+    updated_at: String(row.updated_at ?? ""),
+  };
 }
 
 export async function upsertDiary(date: string, content: string) {
@@ -91,18 +77,7 @@ export async function upsertDiary(date: string, content: string) {
 }
 
 export async function getWeeklyReflection(week: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("weekly_reflections")
-    .select("*")
-    .eq("week", week)
-    .single();
-
-  if (error && error.code !== "PGRST116") {
-    throw new Error(error.message);
-  }
-
-  return data || null;
+  return findWeeklyReflectionByWeek(week);
 }
 
 export async function upsertWeeklyReflection(input: {
@@ -110,21 +85,9 @@ export async function upsertWeeklyReflection(input: {
   went_well?: string;
   to_improve?: string;
 }) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("weekly_reflections")
-    .upsert(
-      {
-        week: input.week,
-        went_well: input.went_well ?? "",
-        to_improve: input.to_improve ?? "",
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "week" },
-    )
-    .select()
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data;
+  return saveWeeklyReflection({
+    week: input.week,
+    went_well: input.went_well ?? "",
+    to_improve: input.to_improve ?? "",
+  });
 }

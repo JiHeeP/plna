@@ -8,9 +8,23 @@ import {
   resolveAppTimeZone,
   shiftDateString,
 } from "@/lib/domain/date";
-import { createClient } from "@/lib/firebase/server";
 import { displayHabitName } from "@/lib/habit-display";
 import { NUMERIC_GOALS } from "@/lib/numeric-goals";
+import {
+  findActiveSubGoals,
+  findNumericLogsByTargetIds,
+  findPeriodGoals,
+} from "@/lib/repositories/goals-repo";
+import {
+  findHabitLogsByDateRange,
+  findHabits,
+} from "@/lib/repositories/habits-repo";
+import {
+  findDiaryByDate,
+  findJournalByDate,
+  findWeeklyReflectionByWeek,
+} from "@/lib/repositories/journal-repo";
+import { findTodosByDateRange } from "@/lib/repositories/todos-repo";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = any;
@@ -70,7 +84,6 @@ export async function buildMorningBriefingPayload(requestedDate: string | null) 
   const quarter = quarterStringFromDate(date);
 
   const warnings: BriefingWarning[] = [];
-  const supabase = await createClient();
 
   const [
     habits,
@@ -87,119 +100,41 @@ export async function buildMorningBriefingPayload(requestedDate: string | null) 
     previousReflection,
     previousWeeklyGoals,
   ] = await Promise.all([
-    optionalQuery(warnings, "daily_habits", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("daily_habits")
-        .select("id, name, category, sort_order")
-        .eq("is_active", true)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "habit_logs", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("habit_logs")
-        .select("habit_id, date, completed")
-        .gte("date", thirtyDaysAgo)
-        .lte("date", yesterday);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "daily_todos", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("daily_todos")
-        .select("date, text, completed, category, sort_order")
-        .gte("date", todosFrom)
-        .lte("date", date);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "daily_journals", null as Row | null, async () => {
-      const { data, error } = await supabase
-        .from("daily_journals")
-        .select("*")
-        .eq("date", yesterday)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ?? null;
-    }),
-    optionalQuery(warnings, "daily_diaries", null as Row | null, async () => {
-      const { data, error } = await supabase
-        .from("daily_diaries")
-        .select("*")
-        .eq("date", yesterday)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ?? null;
-    }),
-    optionalQuery(warnings, "weekly_goals", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("weekly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("week", week);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "monthly_goals", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("monthly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("month", month);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "quarterly_goals", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("quarterly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("quarter", quarter);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "numeric_logs", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("numeric_logs")
-        .select("target_id, date, value")
-        .in("target_id", NUMERIC_GOALS.map((goal) => goal.id));
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "sub_goals", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("sub_goals")
-        .select(
-          "pillar, name, positioning, annual_target, quarterly_target, monthly_target, achievement_rate, retrospective, deadline, daily_practice, weekly_practice, monthly_practice, practice_time, sort_order",
-        )
-        .eq("is_active", true);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
-    optionalQuery(warnings, "weekly_reflections_current", null as Row | null, async () => {
-      const { data, error } = await supabase
-        .from("weekly_reflections")
-        .select("*")
-        .eq("week", week)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ?? null;
-    }),
-    optionalQuery(warnings, "weekly_reflections_previous", null as Row | null, async () => {
-      const { data, error } = await supabase
-        .from("weekly_reflections")
-        .select("*")
-        .eq("week", previousWeek)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ?? null;
-    }),
-    optionalQuery(warnings, "weekly_goals_previous", [] as Row[], async () => {
-      const { data, error } = await supabase
-        .from("weekly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("week", lastWeekRange.week);
-      if (error) throw new Error(error.message);
-      return data ?? [];
-    }),
+    optionalQuery(warnings, "daily_habits", [] as Row[], () => findHabits({ activeOnly: true })),
+    optionalQuery(warnings, "habit_logs", [] as Row[], () =>
+      findHabitLogsByDateRange({ start: thirtyDaysAgo, end: yesterday }),
+    ),
+    optionalQuery(warnings, "daily_todos", [] as Row[], () =>
+      findTodosByDateRange(todosFrom, date),
+    ),
+    optionalQuery(warnings, "daily_journals", null as Row | null, () =>
+      findJournalByDate(yesterday),
+    ),
+    optionalQuery(warnings, "daily_diaries", null as Row | null, () =>
+      findDiaryByDate(yesterday),
+    ),
+    optionalQuery(warnings, "weekly_goals", [] as Row[], () =>
+      findPeriodGoals("weekly_goals", "week", week),
+    ),
+    optionalQuery(warnings, "monthly_goals", [] as Row[], () =>
+      findPeriodGoals("monthly_goals", "month", month),
+    ),
+    optionalQuery(warnings, "quarterly_goals", [] as Row[], () =>
+      findPeriodGoals("quarterly_goals", "quarter", quarter),
+    ),
+    optionalQuery(warnings, "numeric_logs", [] as Row[], () =>
+      findNumericLogsByTargetIds(NUMERIC_GOALS.map((goal) => goal.id)),
+    ),
+    optionalQuery(warnings, "sub_goals", [] as Row[], () => findActiveSubGoals()),
+    optionalQuery(warnings, "weekly_reflections_current", null as Row | null, () =>
+      findWeeklyReflectionByWeek(week),
+    ),
+    optionalQuery(warnings, "weekly_reflections_previous", null as Row | null, () =>
+      findWeeklyReflectionByWeek(previousWeek),
+    ),
+    optionalQuery(warnings, "weekly_goals_previous", [] as Row[], () =>
+      findPeriodGoals("weekly_goals", "week", lastWeekRange.week),
+    ),
   ]);
 
   const completedByDate = new Map<string, Set<string>>();

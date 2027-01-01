@@ -1,7 +1,14 @@
 import { getISOWeekString } from "@/lib/domain/date";
-import { createClient } from "@/lib/firebase/server";
-
-type Row = Record<string, unknown>;
+import { findConversations } from "@/lib/repositories/conversations-repo";
+import {
+  findHabitLogsByDateRange,
+  findHabits,
+} from "@/lib/repositories/habits-repo";
+import {
+  findAllWeeklyReflections,
+  findDiariesByDateRange,
+  findJournalsByDateRange,
+} from "@/lib/repositories/journal-repo";
 
 function weeksInRange(from: string, to: string) {
   const weeks = new Set<string>();
@@ -15,37 +22,24 @@ function weeksInRange(from: string, to: string) {
 }
 
 export async function getClaudeRecordsInRange(from: string, to: string) {
-  const supabase = await createClient();
-  const byDate = (table: string) =>
-    supabase.from(table).select("*").gte("date", from).lte("date", to).order("date");
-
   const [habits, habitLogs, journals, diaries, conversations, reflections] = await Promise.all([
-    supabase.from("daily_habits").select("*").order("sort_order"),
-    byDate("habit_logs"),
-    byDate("daily_journals"),
-    byDate("daily_diaries"),
-    byDate("conversations"),
-    supabase.from("weekly_reflections").select("*"),
+    findHabits({ activeOnly: false }),
+    findHabitLogsByDateRange({ start: from, end: to, completedOnly: true }),
+    findJournalsByDateRange(from, to),
+    findDiariesByDateRange(from, to),
+    findConversations({ from, to }),
+    findAllWeeklyReflections(),
   ]);
-
-  const failed = [habits, habitLogs, journals, diaries, conversations, reflections].find(
-    (r) => r.error,
-  );
-  if (failed?.error) {
-    throw new Error(failed.error.message);
-  }
 
   const weeks = weeksInRange(from, to);
   return {
     from,
     to,
-    habits: habits.data ?? [],
-    habit_logs: ((habitLogs.data ?? []) as Row[]).filter((row) => row.completed === true),
-    journals: journals.data ?? [],
-    diaries: diaries.data ?? [],
-    conversations: conversations.data ?? [],
-    weekly_reflections: ((reflections.data ?? []) as Row[]).filter((row) =>
-      weeks.has(String(row.week)),
-    ),
+    habits,
+    habit_logs: habitLogs,
+    journals,
+    diaries,
+    conversations,
+    weekly_reflections: reflections.filter((row) => weeks.has(String(row.week))),
   };
 }

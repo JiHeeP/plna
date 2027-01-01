@@ -8,7 +8,7 @@ import {
   writeDailyJournal,
 } from "@/lib/firebase/daily-record-writes";
 import { recordDailyWriteAudit } from "@/lib/firebase/daily-write-audit";
-import { createClient } from "@/lib/firebase/server";
+import { findHabits } from "@/lib/repositories/habits-repo";
 import {
   hasLocalDailyBackupPayload,
   normalizeLocalDailyBackupPayload,
@@ -152,18 +152,16 @@ export async function POST(request: NextRequest) {
     }> = [];
 
     if (payload.habitChecks.length > 0) {
-      const supabase = await createClient();
-      const { data: habits, error: habitsError } = await supabase
-        .from("daily_habits")
-        .select("*")
-        .eq("is_active", true);
-
-      if (habitsError) {
+      let habits;
+      try {
+        habits = await findHabits({ activeOnly: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
         await recordDailyWriteAudit({
           target: "local_backup_sync",
           action: "sync",
           status: "error",
-          errorMessage: habitsError.message,
+          errorMessage: message,
           metadata: {
             source: "daily_habits",
             journals: journalRows.length,
@@ -171,11 +169,11 @@ export async function POST(request: NextRequest) {
             habit_checks: payload.habitChecks.length,
           },
         });
-        return json({ ok: false, source: "daily_habits", error: habitsError.message }, { status: 500 });
+        return json({ ok: false, source: "daily_habits", error: message }, { status: 500 });
       }
 
       const habitByNameEn = new Map(
-        (habits ?? []).map((habit) => [String(habit.name_en ?? ""), String(habit.id ?? "")]),
+        habits.map((habit) => [String(habit.name_en ?? ""), String(habit.id ?? "")]),
       );
 
       habitRows = uniqueBy(

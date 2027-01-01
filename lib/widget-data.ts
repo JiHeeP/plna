@@ -1,7 +1,13 @@
 import { verifyTokenRequest, type TokenAuthResult } from "@/lib/auth/token-guard";
 import { createQuotaAwareCache, isQuotaExceededError } from "@/lib/firebase/quota-cache";
-import { createClient } from "@/lib/firebase/server";
 import { displayHabitName } from "@/lib/habit-display";
+import { findPeriodGoals } from "@/lib/repositories/goals-repo";
+import {
+  findCompletedHabitLogsByDate,
+  findHabits,
+} from "@/lib/repositories/habits-repo";
+import { findTodosByDate } from "@/lib/repositories/todos-repo";
+import type { Pillar } from "@/lib/types";
 import { getISOWeekString } from "@/lib/utils";
 import {
   buildWidgetSummary,
@@ -11,7 +17,6 @@ import {
   type WidgetSourceRows,
   type WidgetSummary,
 } from "@/lib/widget";
-import type { Pillar } from "@/lib/types";
 
 export type WidgetWarning = { source: string; message: string };
 export type WidgetCacheStatus = "hit" | "miss" | "quota-cooldown";
@@ -113,42 +118,26 @@ export function resolveWidgetDate(requested: string | null | undefined) {
 }
 
 async function fetchWidgetRows(date: string, warnings: WidgetWarning[]): Promise<WidgetSourceRows> {
-  const supabase = await createClient();
   const week = getISOWeekString(parseDateString(date));
 
   const [habits, habitLogs, todos, weeklyGoals] = await Promise.all([
     optionalQuery(warnings, "daily_habits", [] as WidgetSourceRows["habits"], async () => {
-      const { data, error } = await supabase
-        .from("daily_habits")
-        .select("id, name, sort_order")
-        .eq("is_active", true)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findHabits({ activeOnly: true });
+      return rows.map((row) => ({
         id: String(row.id),
         name: displayHabitName(String(row.name ?? "")),
       }));
     }),
     optionalQuery(warnings, "habit_logs", [] as WidgetSourceRows["habitLogs"], async () => {
-      const { data, error } = await supabase
-        .from("habit_logs")
-        .select("habit_id, completed")
-        .eq("date", date)
-        .eq("completed", true);
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findCompletedHabitLogsByDate(date);
+      return rows.map((row) => ({
         habit_id: String(row.habit_id),
         completed: row.completed !== false,
       }));
     }),
     optionalQuery(warnings, "daily_todos", [] as WidgetSourceRows["todos"], async () => {
-      const { data, error } = await supabase
-        .from("daily_todos")
-        .select("text, completed, category, sort_order")
-        .eq("date", date)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findTodosByDate(date);
+      return rows.map((row) => ({
         text: String(row.text ?? ""),
         completed: row.completed === true,
         category: typeof row.category === "string" ? row.category : undefined,
@@ -156,13 +145,8 @@ async function fetchWidgetRows(date: string, warnings: WidgetWarning[]): Promise
       }));
     }),
     optionalQuery(warnings, "weekly_goals", [] as WidgetSourceRows["weeklyGoals"], async () => {
-      const { data, error } = await supabase
-        .from("weekly_goals")
-        .select("text, pillar, completed, sort_order")
-        .eq("week", week)
-        .order("sort_order");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((row) => ({
+      const rows = await findPeriodGoals("weekly_goals", "week", week);
+      return rows.map((row) => ({
         text: String(row.text ?? ""),
         pillar: (row.pillar as Pillar) ?? "career",
         completed: row.completed === true,

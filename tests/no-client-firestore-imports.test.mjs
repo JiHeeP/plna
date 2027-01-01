@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 const CLIENT_ROOTS = ["app", "components", "hooks"];
+const DOMAIN_ROOTS = ["lib/domain"];
 const EXTENSIONS = new Set([".ts", ".tsx"]);
+
 const FORBIDDEN_CLIENT_IMPORT_PATTERNS = [
   /^@\/lib\/firebase\/client$/,
   /^@\/lib\/firebase\/server$/,
@@ -17,7 +19,18 @@ const FORBIDDEN_CLIENT_IMPORT_PATTERNS = [
   /^firebase-admin(\/|$)/,
 ];
 
-async function collectSourceFiles(directory) {
+const FORBIDDEN_DOMAIN_IMPORT_PATTERNS = [
+  /^next(\/|$)/,
+  /^react$/,
+  /^firebase-admin(\/|$)/,
+  /^firebase(\/|$)/,
+  /^@\/lib\/firebase(\/|$)/,
+  /^@\/lib\/repositories(\/|$)/,
+  /^@\/lib\/services(\/|$)/,
+  /^@\/lib\/auth(\/|$)/,
+];
+
+async function collectSourceFiles(directory, skipApi = false) {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -31,9 +44,8 @@ async function collectSourceFiles(directory) {
       const path = join(directory, entry.name);
 
       if (entry.isDirectory()) {
-        // API routes are server-side transport layer.
-        if (path === "app/api" || path.startsWith("app/api/")) return [];
-        return collectSourceFiles(path);
+        if (skipApi && (path === "app/api" || path.startsWith("app/api/"))) return [];
+        return collectSourceFiles(path, skipApi);
       }
 
       if (entry.isFile() && EXTENSIONS.has(path.slice(path.lastIndexOf(".")))) {
@@ -47,26 +59,37 @@ async function collectSourceFiles(directory) {
   return files.flat();
 }
 
-describe("presentation layer enforces strict server/data boundaries", () => {
-  it("prevents client pages, components, and hooks from importing Firestore or server layers directly", async () => {
-    const files = (await Promise.all(CLIENT_ROOTS.map(collectSourceFiles))).flat();
-    const violations = [];
-    const importRegex = /\bfrom\s+["']([^"']+)["']/g;
+async function findViolations(files, forbiddenPatterns) {
+  const violations = [];
+  const importRegex = /\bfrom\s+["']([^"']+)["']/g;
 
-    await Promise.all(
-      files.map(async (file) => {
-        const source = await readFile(file, "utf8");
-        let match;
-        while ((match = importRegex.exec(source)) !== null) {
-          const specifier = match[1];
-          if (FORBIDDEN_CLIENT_IMPORT_PATTERNS.some((pattern) => pattern.test(specifier))) {
-            violations.push(`${file} -> ${specifier}`);
-          }
+  await Promise.all(
+    files.map(async (file) => {
+      const source = await readFile(file, "utf8");
+      let match;
+      while ((match = importRegex.exec(source)) !== null) {
+        const specifier = match[1];
+        if (forbiddenPatterns.some((pattern) => pattern.test(specifier))) {
+          violations.push(`${file} -> ${specifier}`);
         }
-      }),
-    );
+      }
+    }),
+  );
 
-    violations.sort();
+  violations.sort();
+  return violations;
+}
+
+describe("architectural layer boundaries", () => {
+  it("prevents presentation layer from importing Firestore or server layers directly", async () => {
+    const files = (await Promise.all(CLIENT_ROOTS.map((root) => collectSourceFiles(root, true)))).flat();
+    const violations = await findViolations(files, FORBIDDEN_CLIENT_IMPORT_PATTERNS);
+    assert.deepEqual(violations, []);
+  });
+
+  it("keeps pure domain layer free of framework, browser, and database dependencies", async () => {
+    const files = (await Promise.all(DOMAIN_ROOTS.map((root) => collectSourceFiles(root, false)))).flat();
+    const violations = await findViolations(files, FORBIDDEN_DOMAIN_IMPORT_PATTERNS);
     assert.deepEqual(violations, []);
   });
 });
